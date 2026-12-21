@@ -1,0 +1,1672 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>SD Gundam Capsule Fighter Online - Web Edition</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&family=Orbitron:wght@600;800;900&display=swap');
+
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #0b0f19;
+            font-family: 'Noto Sans TC', sans-serif;
+            color: #e2e8f0;
+        }
+
+        .font-tech {
+            font-family: 'Orbitron', 'Noto Sans TC', sans-serif;
+        }
+
+        /* 格納庫背景網格與掃描線 */
+        .hangar-bg {
+            background: 
+                radial-gradient(circle at 50% 35%, rgba(30, 58, 138, 0.45) 0%, rgba(11, 15, 25, 0.95) 70%),
+                linear-gradient(rgba(56, 189, 248, 0.05) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(56, 189, 248, 0.05) 1px, transparent 1px);
+            background-size: 100% 100%, 40px 40px, 40px 40px;
+        }
+
+        /* 按鈕發光特效 */
+        .btn-sdgo {
+            position: relative;
+            overflow: hidden;
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
+        }
+        .btn-sdgo:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 0 20px rgba(56, 189, 248, 0.6);
+        }
+        .btn-sdgo:active {
+            transform: translateY(1px);
+        }
+
+        /* 機體卡片選中樣式 */
+        .ms-card {
+            transition: all 0.25s ease;
+            border: 2px solid rgba(71, 85, 105, 0.6);
+            background: linear-gradient(145deg, rgba(15, 23, 42, 0.88), rgba(30, 41, 59, 0.72));
+            clip-path: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px);
+        }
+        .ms-card:hover {
+            border-color: rgba(56, 189, 248, 0.8);
+            transform: translateY(-4px);
+        }
+        .ms-card.selected {
+            border-color: #38bdf8;
+            box-shadow: 0 0 25px rgba(56, 189, 248, 0.4), inset 0 0 15px rgba(56, 189, 248, 0.2);
+            background: linear-gradient(145deg, rgba(12, 74, 110, 0.65), rgba(15, 23, 42, 0.92));
+        }
+
+        /* 屬性徽章顏色 */
+        .attr-rock { background: linear-gradient(135deg, #ef4444, #991b1b); border: 1px solid #fca5a5; } /* 拳頭機 */
+        .attr-scissors { background: linear-gradient(135deg, #3b82f6, #1e40af); border: 1px solid #93c5fd; } /* 剪刀機 */
+        .attr-paper { background: linear-gradient(135deg, #22c55e, #166534); border: 1px solid #86efac; } /* 布機 */
+
+        /* 必殺技特寫橫幅動畫 */
+        @keyframes cutInSlide {
+            0% { transform: translateX(-100%) skewX(-15deg); opacity: 0; }
+            15% { transform: translateX(0%) skewX(-15deg); opacity: 1; }
+            85% { transform: translateX(0%) skewX(-15deg); opacity: 1; }
+            100% { transform: translateX(100%) skewX(-15deg); opacity: 0; }
+        }
+        .cut-in-active {
+            animation: cutInSlide 1.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        /* 武器欄高亮 */
+        .weapon-slot {
+            clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+            transition: all 0.15s ease;
+        }
+        .weapon-slot.active {
+            border-color: #facc15;
+            background: rgba(250, 204, 21, 0.18);
+            box-shadow: 0 0 14px rgba(250, 204, 21, 0.45);
+            transform: translateY(-3px);
+        }
+
+        /* 自訂滑動條 */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.5); }
+        ::-webkit-scrollbar-thumb { background: rgba(56, 189, 248, 0.4); border-radius: 3px; }
+    </style>
+</head>
+<body>
+
+    <!-- 遊戲主畫布 -->
+    <canvas id="gameCanvas" class="block w-full h-full cursor-crosshair"></canvas>
+
+    <!-- 頂部右上角全域音效控制 (常駐) -->
+    <div class="fixed top-3 right-3 z-50 flex items-center gap-2">
+        <button id="muteBtn" class="bg-slate-900/80 hover:bg-slate-800 border border-slate-600 text-slate-200 px-3 py-1.5 rounded-md text-xs font-bold flex items-center gap-1.5 backdrop-blur-sm transition">
+            <span id="muteIcon">🔊</span>
+            <span id="muteText">音效開啟</span>
+        </button>
+    </div>
+
+    <!-- ==================== 1. 格納庫大廳畫面 ==================== -->
+    <div id="lobbyScreen" class="fixed inset-0 z-30 hangar-bg flex flex-col justify-between p-4 md:p-6 overflow-y-auto">
+        <!-- 頂部標題與屬性相剋提示 -->
+        <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-3 border-b border-sky-500/30 pb-3">
+            <div>
+                <div class="flex items-center gap-2">
+                    <span class="bg-sky-500 text-slate-950 font-tech font-black text-xs px-2 py-0.5 rounded">WEB SDGO</span>
+                    <h1 class="text-2xl md:text-3xl font-black tracking-wider text-white drop-shadow-[0_0_10px_rgba(56,189,248,0.6)]">
+                        SD 高達 <span class="text-sky-400">Online</span> 模擬戰線
+                    </h1>
+                </div>
+                <p class="text-xs text-slate-400 mt-1">經典 3v3 團隊死鬥 ｜ 選擇你的機體與戰場準備出擊</p>
+            </div>
+            <!-- 屬性相剋圖例 -->
+            <div class="flex items-center gap-2 bg-slate-900/80 border border-slate-700 px-3 py-2 rounded-lg text-xs">
+                <span class="attr-rock px-2 py-0.5 rounded font-bold text-white shadow">✊ 拳頭</span>
+                <span class="text-amber-400 font-bold">剋 ➔</span>
+                <span class="attr-scissors px-2 py-0.5 rounded font-bold text-white shadow">✌️ 剪刀</span>
+                <span class="text-amber-400 font-bold">剋 ➔</span>
+                <span class="attr-paper px-2 py-0.5 rounded font-bold text-white shadow">🖐 布</span>
+                <span class="text-amber-400 font-bold">剋 ➔</span>
+                <span class="attr-rock px-2 py-0.5 rounded font-bold text-white shadow">✊ 拳頭</span>
+            </div>
+        </div>
+
+        <!-- 中間機體選擇區 -->
+        <div class="my-auto py-4 max-w-6xl w-full mx-auto">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" id="msSelectionGrid">
+                <!-- 由 JS 動態生成機體卡片 -->
+            </div>
+
+            <!-- 選中機體的武裝詳情與地圖選擇 -->
+            <div class="mt-5 grid grid-cols-1 lg:grid-cols-3 gap-4 bg-slate-900/75 border border-sky-500/30 rounded-xl p-4 backdrop-blur-md">
+                <div class="lg:col-span-2">
+                    <div class="flex items-center justify-between mb-2">
+                        <h3 class="text-sm font-bold text-sky-300 flex items-center gap-2">
+                            <span>⚙️ 武裝配置與必殺技</span>
+                            <span id="selectedMsNameTag" class="text-white text-base"></span>
+                        </h3>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs" id="selectedMsWeapons">
+                        <!-- JS 動態填充 -->
+                    </div>
+                </div>
+                <div class="flex flex-col justify-between border-t lg:border-t-0 lg:border-l border-slate-700 pt-3 lg:pt-0 lg:pl-4">
+                    <div>
+                        <h3 class="text-sm font-bold text-sky-300 mb-2">🗺️ 選擇戰場地圖</h3>
+                        <div class="flex gap-2" id="mapSelector">
+                            <button data-map="space" class="map-btn flex-1 py-2 px-2 rounded border border-sky-400 bg-sky-900/50 text-white text-xs font-bold transition">
+                                宇宙要塞
+                            </button>
+                            <button data-map="colony" class="map-btn flex-1 py-2 px-2 rounded border border-slate-600 bg-slate-800/60 text-slate-300 text-xs font-bold transition">
+                                殖民衛星
+                            </button>
+                            <button data-map="city" class="map-btn flex-1 py-2 px-2 rounded border border-slate-600 bg-slate-800/60 text-slate-300 text-xs font-bold transition">
+                                城市戰區
+                            </button>
+                        </div>
+                    </div>
+                    <button id="startBattleBtn" class="btn-sdgo mt-4 w-full py-3 bg-gradient-to-r from-sky-500 to-blue-600 text-white font-black text-lg tracking-widest shadow-lg border border-sky-300">
+                        出 擊 (SORTIE)
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 底部操作說明條 -->
+        <div class="flex flex-wrap justify-center gap-x-5 gap-y-1 text-[11px] text-slate-400 bg-slate-950/70 border border-slate-800 rounded-lg py-2 px-4">
+            <span><kbd class="bg-slate-800 px-1.5 py-0.5 rounded text-sky-300 border border-slate-600">WASD / 方向鍵</kbd> 移動</span>
+            <span><kbd class="bg-slate-800 px-1.5 py-0.5 rounded text-sky-300 border border-slate-600">滑鼠</kbd> 瞄準 & 左鍵攻擊</span>
+            <span><kbd class="bg-slate-800 px-1.5 py-0.5 rounded text-sky-300 border border-slate-600">1 / 2 / 3 / 滾輪</kbd> 切換武器</span>
+            <span><kbd class="bg-slate-800 px-1.5 py-0.5 rounded text-sky-300 border border-slate-600">Shift / Space</kbd> 噴射衝刺</span>
+            <span><kbd class="bg-slate-800 px-1.5 py-0.5 rounded text-amber-300 border border-amber-600">F / R</kbd> 釋放必殺技 (SP滿)</span>
+        </div>
+    </div>
+
+    <!-- ==================== 2. 戰鬥中 HUD 介面 ==================== -->
+    <div id="battleHud" class="fixed inset-0 z-20 pointer-events-none hidden">
+        <!-- 頂部中間比分板 -->
+        <div class="absolute top-3 left-1/2 -translate-x-1/2 flex items-center gap-4 bg-slate-950/80 border border-slate-700/80 px-5 py-1.5 rounded-full backdrop-blur-sm shadow-lg">
+            <div class="flex items-center gap-2">
+                <span class="text-xs font-bold text-sky-400">我軍</span>
+                <span id="scoreAlly" class="font-tech text-2xl font-black text-sky-300">0</span>
+            </div>
+            <div class="flex flex-col items-center px-3 border-x border-slate-700">
+                <span id="matchTimer" class="font-tech text-sm font-bold text-amber-300">03:00</span>
+                <span class="text-[10px] text-slate-400">目標 10 擊墜</span>
+            </div>
+            <div class="flex items-center gap-2">
+                <span id="scoreEnemy" class="font-tech text-2xl font-black text-rose-400">0</span>
+                <span class="text-xs font-bold text-rose-400">敵軍</span>
+            </div>
+        </div>
+
+        <!-- 左上角擊墜紀錄 (Kill Feed) & 返回按鈕 -->
+        <div class="absolute top-3 left-3 flex flex-col gap-2">
+            <button id="quitBattleBtn" class="pointer-events-auto w-fit bg-slate-900/75 hover:bg-rose-900/80 border border-slate-600 text-slate-200 px-2.5 py-1 rounded text-[11px] font-bold transition">
+                ← 返回格納庫
+            </button>
+            <div id="killFeed" class="flex flex-col gap-1 text-xs"></div>
+        </div>
+
+        <!-- 右上角雷達小地圖 (在靜音按鈕下方) -->
+        <div class="absolute top-12 right-3 bg-slate-950/85 border border-sky-500/50 rounded-lg p-1 shadow-[0_0_15px_rgba(0,0,0,0.6)]">
+            <canvas id="minimapCanvas" width="140" height="105" class="block rounded"></canvas>
+            <div class="text-[9px] text-center text-sky-300/80 font-tech tracking-widest mt-0.5">RADAR</div>
+        </div>
+
+        <!-- 必殺技特寫橫幅 -->
+        <div id="spCutIn" class="fixed top-1/3 left-0 right-0 h-28 bg-gradient-to-r from-amber-600/90 via-yellow-400/95 to-red-600/90 border-y-4 border-white shadow-[0_0_40px_rgba(250,204,21,0.9)] flex items-center justify-center opacity-0 pointer-events-none z-40">
+            <div class="flex items-center gap-6 px-8" style="transform: skewX(15deg);">
+                <div class="text-left">
+                    <div id="spCutInPilot" class="text-sm font-black text-slate-950 tracking-widest uppercase">SPECIAL ATTACK</div>
+                    <div id="spCutInName" class="text-4xl md:text-5xl font-black text-white drop-shadow-[0_4px_0_rgba(0,0,0,0.85)] tracking-wider">全彈流星斬！</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 玩家爆機重生倒數提示 -->
+        <div id="respawnOverlay" class="fixed inset-0 bg-slate-950/45 flex items-center justify-center hidden z-30">
+            <div class="bg-slate-900/90 border-2 border-rose-500 rounded-xl px-8 py-5 text-center shadow-2xl">
+                <div class="text-rose-400 font-black text-xl tracking-widest">機體擊墜 (DESTROYED)</div>
+                <div class="text-slate-300 text-sm mt-2">即將於 <span id="respawnTimer" class="font-tech text-2xl font-bold text-amber-400">3</span> 秒後重新部署...</div>
+            </div>
+        </div>
+
+        <!-- 底部經典 SDGO 狀態 HUD -->
+        <div class="absolute bottom-3 left-1/2 -translate-x-1/2 w-[96%] max-w-4xl flex flex-col md:flex-row items-end justify-between gap-3">
+            <!-- 左下角：機體資訊 / HP / Boost / SP -->
+            <div class="w-full md:w-80 bg-slate-950/85 border border-sky-500/40 rounded-lg p-3 backdrop-blur-sm shadow-xl">
+                <div class="flex items-center justify-between mb-1.5">
+                    <div class="flex items-center gap-2">
+                        <span id="hudAttrBadge" class="px-1.5 py-0.5 rounded text-[10px] font-black text-white"></span>
+                        <span id="hudMsName" class="text-sm font-bold text-white"></span>
+                    </div>
+                    <span class="font-tech text-xs font-bold text-sky-300" id="hudHpText">1000 / 1000</span>
+                </div>
+                <!-- HP 條 -->
+                <div class="w-full h-3.5 bg-slate-800 rounded-sm overflow-hidden border border-slate-600 relative">
+                    <div id="hudHpBar" class="h-full bg-gradient-to-r from-emerald-500 to-green-400 transition-all duration-100" style="width: 100%;"></div>
+                </div>
+                <!-- Boost 推進器條 -->
+                <div class="flex items-center gap-2 mt-2">
+                    <span class="text-[10px] font-tech font-bold text-sky-400 w-10">BOOST</span>
+                    <div class="flex-1 h-2.5 bg-slate-800 rounded-sm overflow-hidden border border-slate-600">
+                        <div id="hudBoostBar" class="h-full bg-gradient-to-r from-sky-500 to-cyan-300 transition-all duration-75" style="width: 100%;"></div>
+                    </div>
+                </div>
+                <!-- SP 必殺技氣條 -->
+                <div class="flex items-center gap-2 mt-1.5">
+                    <span class="text-[10px] font-tech font-bold text-amber-400 w-10">SP</span>
+                    <div class="flex-1 h-2.5 bg-slate-800 rounded-sm overflow-hidden border border-slate-600 relative">
+                        <div id="hudSpBar" class="h-full bg-gradient-to-r from-amber-500 via-yellow-400 to-orange-400 transition-all duration-150" style="width: 0%;"></div>
+                    </div>
+                    <span id="hudSpText" class="text-[10px] font-tech font-bold text-amber-300 w-8 text-right">0%</span>
+                </div>
+                <div id="spReadyHint" class="hidden text-[10px] text-center font-bold text-yellow-300 mt-1 animate-pulse">
+                    ★ 必殺技就緒！按 [F] 或 [R] 釋放 ★
+                </div>
+            </div>
+
+            <!-- 右下角：1/2/3 武器切換列 -->
+            <div class="flex items-center gap-2 w-full md:w-auto justify-center">
+                <div id="wSlot0" class="weapon-slot active pointer-events-auto cursor-pointer w-28 bg-slate-950/85 border-2 border-slate-600 p-2 backdrop-blur-sm">
+                    <div class="flex justify-between items-center text-[10px] text-slate-400 font-tech">
+                        <span>[1]</span>
+                        <span id="wAmmo0" class="text-sky-300 font-bold">近戰</span>
+                    </div>
+                    <div id="wName0" class="text-xs font-bold text-white truncate mt-0.5">光束軍刀</div>
+                    <div class="w-full h-1.5 bg-slate-800 rounded mt-1 overflow-hidden">
+                        <div id="wBar0" class="h-full bg-sky-400" style="width: 100%;"></div>
+                    </div>
+                </div>
+                <div id="wSlot1" class="weapon-slot pointer-events-auto cursor-pointer w-28 bg-slate-950/85 border-2 border-slate-600 p-2 backdrop-blur-sm">
+                    <div class="flex justify-between items-center text-[10px] text-slate-400 font-tech">
+                        <span>[2]</span>
+                        <span id="wAmmo1" class="text-sky-300 font-bold">∞</span>
+                    </div>
+                    <div id="wName1" class="text-xs font-bold text-white truncate mt-0.5">光束步槍</div>
+                    <div class="w-full h-1.5 bg-slate-800 rounded mt-1 overflow-hidden">
+                        <div id="wBar1" class="h-full bg-emerald-400" style="width: 100%;"></div>
+                    </div>
+                </div>
+                <div id="wSlot2" class="weapon-slot pointer-events-auto cursor-pointer w-28 bg-slate-950/85 border-2 border-slate-600 p-2 backdrop-blur-sm">
+                    <div class="flex justify-between items-center text-[10px] text-slate-400 font-tech">
+                        <span>[3]</span>
+                        <span id="wAmmo2" class="text-sky-300 font-bold">4/4</span>
+                    </div>
+                    <div id="wName2" class="text-xs font-bold text-white truncate mt-0.5">超級火箭炮</div>
+                    <div class="w-full h-1.5 bg-slate-800 rounded mt-1 overflow-hidden">
+                        <div id="wBar2" class="h-full bg-amber-400" style="width: 100%;"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== 3. 結算畫面 ==================== -->
+    <div id="resultScreen" class="fixed inset-0 z-40 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center hidden p-4">
+        <div class="bg-slate-900 border-2 border-sky-500 rounded-2xl p-8 max-w-md w-full text-center shadow-[0_0_50px_rgba(56,189,248,0.3)]">
+            <div id="resultTitle" class="font-tech text-4xl font-black tracking-widest text-amber-400 drop-shadow">VICTORY</div>
+            <div id="resultSub" class="text-sm text-slate-300 mt-1">任務達成！敵軍部隊已撤退</div>
+
+            <div class="flex justify-center items-center gap-6 my-6 bg-slate-950/70 py-4 rounded-xl border border-slate-800">
+                <div>
+                    <div class="text-xs text-sky-400 font-bold">我軍擊墜</div>
+                    <div id="resScoreAlly" class="font-tech text-4xl font-black text-white">0</div>
+                </div>
+                <div class="text-slate-600 font-tech text-xl">VS</div>
+                <div>
+                    <div class="text-xs text-rose-400 font-bold">敵軍擊墜</div>
+                    <div id="resScoreEnemy" class="font-tech text-4xl font-black text-white">0</div>
+                </div>
+            </div>
+
+            <div class="text-xs text-slate-400 mb-6 flex justify-around">
+                <span>個人擊墜：<strong id="resPlayerKills" class="text-sky-300 text-sm">0</strong></span>
+                <span>造成傷害：<strong id="resPlayerDmg" class="text-amber-300 text-sm">0</strong></span>
+            </div>
+
+            <div class="flex gap-3">
+                <button id="rematchBtn" class="btn-sdgo flex-1 py-3 bg-gradient-to-r from-sky-500 to-blue-600 text-white font-bold tracking-wider">
+                    再戰一場
+                </button>
+                <button id="backLobbyBtn" class="btn-sdgo flex-1 py-3 bg-slate-700 hover:bg-slate-600 text-white font-bold tracking-wider">
+                    更換機體
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    /**
+     * =========================================================================
+     * 1. Web Audio API 合成音效引擎 (免外部音訊檔)
+     * =========================================================================
+     */
+    const SoundEngine = {
+        ctx: null,
+        muted: false,
+        init() {
+            if (!this.ctx) {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (AudioCtx) this.ctx = new AudioCtx();
+            }
+            if (this.ctx && this.ctx.state === 'suspended') {
+                this.ctx.resume();
+            }
+        },
+        toggleMute() {
+            this.muted = !this.muted;
+            return this.muted;
+        },
+        playBeam() {
+            if (this.muted || !this.ctx) return;
+            const now = this.ctx.currentTime;
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(1400, now);
+            osc.frequency.exponentialRampToValueAtTime(180, now + 0.14);
+            gain.gain.setValueAtTime(0.12, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+            osc.connect(gain); gain.connect(this.ctx.destination);
+            osc.start(now); osc.stop(now + 0.15);
+        },
+        playMG() {
+            if (this.muted || !this.ctx) return;
+            const now = this.ctx.currentTime;
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'square';
+            osc.frequency.setValueAtTime(320 + Math.random() * 60, now);
+            osc.frequency.exponentialRampToValueAtTime(75, now + 0.05);
+            gain.gain.setValueAtTime(0.06, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+            osc.connect(gain); gain.connect(this.ctx.destination);
+            osc.start(now); osc.stop(now + 0.055);
+        },
+        playBazooka() {
+            if (this.muted || !this.ctx) return;
+            const now = this.ctx.currentTime;
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(160, now);
+            osc.frequency.exponentialRampToValueAtTime(38, now + 0.25);
+            gain.gain.setValueAtTime(0.2, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+            osc.connect(gain); gain.connect(this.ctx.destination);
+            osc.start(now); osc.stop(now + 0.26);
+        },
+        playMelee() {
+            if (this.muted || !this.ctx) return;
+            const now = this.ctx.currentTime;
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(600, now);
+            osc.frequency.exponentialRampToValueAtTime(180, now + 0.12);
+            gain.gain.setValueAtTime(0.16, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+            osc.connect(gain); gain.connect(this.ctx.destination);
+            osc.start(now); osc.stop(now + 0.13);
+        },
+        playHit(isCrit) {
+            if (this.muted || !this.ctx) return;
+            const now = this.ctx.currentTime;
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = isCrit ? 'sawtooth' : 'square';
+            osc.frequency.setValueAtTime(isCrit ? 880 : 220, now);
+            osc.frequency.exponentialRampToValueAtTime(90, now + (isCrit ? 0.12 : 0.06));
+            gain.gain.setValueAtTime(isCrit ? 0.11 : 0.07, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + (isCrit ? 0.13 : 0.07));
+            osc.connect(gain); gain.connect(this.ctx.destination);
+            osc.start(now); osc.stop(now + (isCrit ? 0.13 : 0.07));
+        },
+        playExplosion() {
+            if (this.muted || !this.ctx) return;
+            const now = this.ctx.currentTime;
+            const bufferSize = this.ctx.sampleRate * 0.45;
+            const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+            const data = buffer.getChannelData(0);
+            for (let i = 0; i < bufferSize; i++) {
+                data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.35));
+            }
+            const noise = this.ctx.createBufferSource();
+            noise.buffer = buffer;
+            const filter = this.ctx.createBiquadFilter();
+            filter.type = 'lowpass';
+            filter.frequency.setValueAtTime(900, now);
+            filter.frequency.exponentialRampToValueAtTime(80, now + 0.4);
+            const gain = this.ctx.createGain();
+            gain.gain.setValueAtTime(0.28, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+            noise.connect(filter); filter.connect(gain); gain.connect(this.ctx.destination);
+            noise.start(now);
+        },
+        playBoost() {
+            if (this.muted || !this.ctx) return;
+            const now = this.ctx.currentTime;
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(90, now);
+            osc.frequency.linearRampToValueAtTime(210, now + 0.08);
+            gain.gain.setValueAtTime(0.06, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+            osc.connect(gain); gain.connect(this.ctx.destination);
+            osc.start(now); osc.stop(now + 0.1);
+        },
+        playSpecial() {
+            if (this.muted || !this.ctx) return;
+            const now = this.ctx.currentTime;
+            [330, 440, 660, 880].forEach((freq, idx) => {
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(freq, now + idx * 0.06);
+                osc.frequency.exponentialRampToValueAtTime(freq * 1.5, now + idx * 0.06 + 0.4);
+                gain.gain.setValueAtTime(0.09, now + idx * 0.06);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.06 + 0.45);
+                osc.connect(gain); gain.connect(this.ctx.destination);
+                osc.start(now + idx * 0.06); osc.stop(now + idx * 0.06 + 0.45);
+            });
+        }
+    };
+
+    /**
+     * =========================================================================
+     * 2. 屬性相剋系統與機體資料庫
+     * =========================================================================
+     */
+    const ATTRS = {
+        ROCK: { id: 'ROCK', name: '拳頭', icon: '✊', color: '#ef4444', badgeClass: 'attr-rock', beats: 'SCISSORS' },
+        SCISSORS: { id: 'SCISSORS', name: '剪刀', icon: '✌️', color: '#3b82f6', badgeClass: 'attr-scissors', beats: 'PAPER' },
+        PAPER: { id: 'PAPER', name: '布', icon: '🖐', color: '#22c55e', badgeClass: 'attr-paper', beats: 'ROCK' }
+    };
+
+    // 4 台經典機體資料
+    const MS_DATA = [
+        {
+            id: 'rx78',
+            name: 'RX-78-2 元祖高達',
+            shortName: 'RX-78-2',
+            attr: 'SCISSORS',
+            hp: 1050,
+            speed: 245,
+            boostMax: 100,
+            colors: { primary: '#f8fafc', secondary: '#1d4ed8', accent: '#ef4444', visor: '#facc15', eye: '#fef08a' },
+            spName: '全彈流星斬',
+            spType: 'omni_slash',
+            weapons: [
+                { name: '光束軍刀', type: 'melee', dmg: 115, cooldown: 0.34, range: 92, color: '#f472b6', ammo: Infinity, maxAmmo: Infinity, reload: 0 },
+                { name: '光束步槍', type: 'beam', dmg: 85, cooldown: 0.36, speed: 780, radius: 5, color: '#f43f5e', ammo: 6, maxAmmo: 6, reload: 1.5 },
+                { name: '超級火箭炮', type: 'bazooka', dmg: 155, cooldown: 0.95, speed: 520, radius: 9, splash: 68, color: '#fbbf24', ammo: 3, maxAmmo: 3, reload: 2.2 }
+            ]
+        },
+        {
+            id: 'char_zaku',
+            name: '夏亞專用 渣古 II',
+            shortName: '夏亞渣古 II',
+            attr: 'ROCK',
+            hp: 1100,
+            speed: 280, // 三倍速
+            boostMax: 120,
+            colors: { primary: '#dc2626', secondary: '#991b1b', accent: '#f87171', visor: '#1e293b', eye: '#f43f5e' },
+            spName: '三倍速亂舞',
+            spType: 'rush_flurry',
+            weapons: [
+                { name: '電熱斧突進', type: 'melee', dmg: 145, cooldown: 0.28, range: 98, color: '#fb923c', ammo: Infinity, maxAmmo: Infinity, reload: 0 },
+                { name: '渣古機槍', type: 'mg', dmg: 30, cooldown: 0.11, speed: 720, radius: 3.5, color: '#fde047', ammo: 24, maxAmmo: 24, reload: 1.6 },
+                { name: '重型火箭筒', type: 'bazooka', dmg: 165, cooldown: 1.0, speed: 540, radius: 10, splash: 75, color: '#f97316', ammo: 3, maxAmmo: 3, reload: 2.4 }
+            ]
+        },
+        {
+            id: 'zeong',
+            name: '自護號 (Zeong)',
+            shortName: '自護號',
+            attr: 'PAPER',
+            hp: 980,
+            speed: 220,
+            boostMax: 110,
+            colors: { primary: '#94a3b8', secondary: '#334155', accent: '#ef4444', visor: '#0f172a', eye: '#ec4899' },
+            spName: '全方位光束齊射',
+            spType: 'omni_beam',
+            weapons: [
+                { name: '近距電擊抓', type: 'melee', dmg: 100, cooldown: 0.42, range: 88, color: '#a855f7', ammo: Infinity, maxAmmo: Infinity, reload: 0 },
+                { name: '線控米加粒子砲', type: 'beam_double', dmg: 68, cooldown: 0.45, speed: 820, radius: 5, color: '#22c55e', ammo: 8, maxAmmo: 8, reload: 1.6 },
+                { name: '腹部擴散砲', type: 'spread_beam', dmg: 62, cooldown: 0.85, speed: 760, radius: 6, color: '#facc15', ammo: 4, maxAmmo: 4, reload: 2.2 }
+            ]
+        },
+        {
+            id: 'zaku2',
+            name: '量產型 渣古 II',
+            shortName: '量產渣古 II',
+            attr: 'ROCK',
+            hp: 1000,
+            speed: 240,
+            boostMax: 100,
+            colors: { primary: '#4d7c0f', secondary: '#365314', accent: '#84cc16', visor: '#1e293b', eye: '#f43f5e' },
+            spName: '突擊齊射',
+            spType: 'rush_flurry',
+            weapons: [
+                { name: '電熱斧', type: 'melee', dmg: 120, cooldown: 0.34, range: 86, color: '#fb923c', ammo: Infinity, maxAmmo: Infinity, reload: 0 },
+                { name: '渣古機槍', type: 'mg', dmg: 28, cooldown: 0.12, speed: 700, radius: 3.5, color: '#fde047', ammo: 28, maxAmmo: 28, reload: 1.5 },
+                { name: '手榴彈連投', type: 'bazooka', dmg: 130, cooldown: 0.65, speed: 460, radius: 7, splash: 82, color: '#a3e635', ammo: 4, maxAmmo: 4, reload: 2.0 }
+            ]
+        }
+    ];
+
+    /**
+     * =========================================================================
+     * 3. 戰場地圖資料 (含障礙物掩體)
+     * =========================================================================
+     */
+    const WORLD_W = 2000;
+    const WORLD_H = 1500;
+    const MAPS = {
+        space: {
+            name: '宇宙要塞',
+            bg: '#090e1a',
+            gridColor: 'rgba(56, 189, 248, 0.08)',
+            obsColor: '#1e293b',
+            obsBorder: '#475569',
+            obstacles: [
+                { x: 400, y: 300, w: 180, h: 120 },
+                { x: 1420, y: 300, w: 180, h: 120 },
+                { x: 400, y: 1080, w: 180, h: 120 },
+                { x: 1420, y: 1080, w: 180, h: 120 },
+                { x: 910, y: 650, w: 180, h: 200 },
+                { x: 680, y: 500, w: 90, h: 90 },
+                { x: 1230, y: 910, w: 90, h: 90 }
+            ]
+        },
+        colony: {
+            name: '殖民衛星',
+            bg: '#0d1512',
+            gridColor: 'rgba(34, 197, 94, 0.08)',
+            obsColor: '#1f2937',
+            obsBorder: '#16a34a',
+            obstacles: [
+                { x: 350, y: 680, w: 220, h: 140 },
+                { x: 1430, y: 680, w: 220, h: 140 },
+                { x: 860, y: 260, w: 280, h: 110 },
+                { x: 860, y: 1130, w: 280, h: 110 },
+                { x: 750, y: 640, w: 110, h: 220 },
+                { x: 1140, y: 640, w: 110, h: 220 }
+            ]
+        },
+        city: {
+            name: '城市戰區',
+            bg: '#131620',
+            gridColor: 'rgba(148, 163, 184, 0.09)',
+            obsColor: '#334155',
+            obsBorder: '#64748b',
+            obstacles: [
+                { x: 300, y: 260, w: 150, h: 240 },
+                { x: 300, y: 1000, w: 150, h: 240 },
+                { x: 1550, y: 260, w: 150, h: 240 },
+                { x: 1550, y: 1000, w: 150, h: 240 },
+                { x: 700, y: 400, w: 160, h: 100 },
+                { x: 1140, y: 400, w: 160, h: 100 },
+                { x: 700, y: 1000, w: 160, h: 100 },
+                { x: 1140, y: 1000, w: 160, h: 100 },
+                { x: 940, y: 690, w: 120, h: 120 }
+            ]
+        }
+    };
+
+    /**
+     * =========================================================================
+     * 4. 高還原度 Q 版 SD 機體向量繪製函式 (大廳預覽與戰場共用)
+     * =========================================================================
+     */
+    function drawSDMobileSuit(ctx, msId, colors, size, angle = 0, isBoosting = false, slashAnim = 0, hitFlash = 0) {
+        ctx.save();
+        ctx.rotate(angle);
+
+        // 噴射推進尾焰
+        if (isBoosting) {
+            const flameLen = size * (0.9 + Math.random() * 0.45);
+            ctx.fillStyle = '#38bdf8';
+            ctx.beginPath();
+            ctx.moveTo(-size * 0.45, -size * 0.22);
+            ctx.lineTo(-size * 0.45 - flameLen, -size * 0.14);
+            ctx.lineTo(-size * 0.45, -size * 0.06);
+            ctx.moveTo(-size * 0.45, size * 0.06);
+            ctx.lineTo(-size * 0.45 - flameLen, size * 0.14);
+            ctx.lineTo(-size * 0.45, size * 0.22);
+            ctx.fill();
+            ctx.fillStyle = '#e0f2fe';
+            ctx.beginPath();
+            ctx.arc(-size * 0.52, -size * 0.14, size * 0.1, 0, Math.PI * 2);
+            ctx.arc(-size * 0.52, size * 0.14, size * 0.1, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        const s = size / 24; // 基準縮放
+
+        // 背包 (Backpack)
+        ctx.fillStyle = hitFlash > 0 ? '#ffffff' : colors.secondary;
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(-14 * s, -9 * s, 9 * s, 18 * s, 3 * s);
+        ctx.fill();
+        ctx.stroke();
+
+        // 肩甲 (Shoulders)
+        ctx.fillStyle = hitFlash > 0 ? '#ffffff' : colors.primary;
+        if (msId === 'char_zaku' || msId === 'zaku2') {
+            // 渣古右肩盾 / 左肩刺甲
+            ctx.beginPath();
+            ctx.roundRect(-7 * s, -17 * s, 13 * s, 8 * s, 3 * s);
+            ctx.fill(); ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(-1 * s, 13 * s, 6.5 * s, 0, Math.PI * 2);
+            ctx.fill(); ctx.stroke();
+        } else if (msId === 'zeong') {
+            // 自護號寬大肩甲與側翼
+            ctx.beginPath();
+            ctx.roundRect(-10 * s, -20 * s, 16 * s, 10 * s, 4 * s);
+            ctx.roundRect(-10 * s, 10 * s, 16 * s, 10 * s, 4 * s);
+            ctx.fill(); ctx.stroke();
+        } else {
+            // 高達標準方肩甲
+            ctx.beginPath();
+            ctx.roundRect(-8 * s, -17 * s, 14 * s, 8 * s, 2 * s);
+            ctx.roundRect(-8 * s, 9 * s, 14 * s, 8 * s, 2 * s);
+            ctx.fill(); ctx.stroke();
+        }
+
+        // 身體軀幹
+        ctx.fillStyle = hitFlash > 0 ? '#ffffff' : colors.secondary;
+        ctx.beginPath();
+        ctx.roundRect(-8 * s, -10 * s, 16 * s, 20 * s, 4 * s);
+        ctx.fill(); ctx.stroke();
+
+        // Q 版大頭部 (SD 比例核心)
+        ctx.fillStyle = hitFlash > 0 ? '#ffffff' : colors.primary;
+        ctx.beginPath();
+        ctx.arc(1 * s, 0, 11.5 * s, 0, Math.PI * 2);
+        ctx.fill(); ctx.stroke();
+
+        // 眼罩與眼睛細節
+        if (hitFlash <= 0) {
+            if (msId === 'rx78') {
+                // 高達雙眼 + 紅色下巴
+                ctx.fillStyle = '#0f172a';
+                ctx.fillRect(5.5 * s, -6.5 * s, 4.5 * s, 13 * s);
+                ctx.fillStyle = colors.visor;
+                ctx.fillRect(6.5 * s, -5 * s, 3 * s, 3.8 * s);
+                ctx.fillRect(6.5 * s, 1.2 * s, 3 * s, 3.8 * s);
+                // 經典 V 字天線
+                ctx.strokeStyle = '#facc15';
+                ctx.lineWidth = 2.6 * s;
+                ctx.beginPath();
+                ctx.moveTo(4 * s, 0);
+                ctx.lineTo(10 * s, -11 * s);
+                ctx.moveTo(4 * s, 0);
+                ctx.lineTo(10 * s, 11 * s);
+                ctx.stroke();
+                ctx.fillStyle = colors.accent;
+                ctx.beginPath();
+                ctx.arc(5 * s, 0, 2.3 * s, 0, Math.PI * 2);
+                ctx.fill();
+            } else {
+                // 渣古 / 自護號 經典獨眼 (Mono-Eye)
+                ctx.fillStyle = '#0f172a';
+                ctx.beginPath();
+                ctx.roundRect(5 * s, -6 * s, 5 * s, 12 * s, 2 * s);
+                ctx.fill();
+                ctx.fillStyle = colors.eye;
+                ctx.beginPath();
+                ctx.arc(7.8 * s, 0, 2.6 * s, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#ffffff';
+                ctx.beginPath();
+                ctx.arc(8.5 * s, -0.8 * s, 1 * s, 0, Math.PI * 2);
+                ctx.fill();
+
+                // 夏亞專用指揮官天線 (角)
+                if (msId === 'char_zaku') {
+                    ctx.strokeStyle = '#f87171';
+                    ctx.lineWidth = 2.8 * s;
+                    ctx.beginPath();
+                    ctx.moveTo(4 * s, 0);
+                    ctx.lineTo(14 * s, 0);
+                    ctx.stroke();
+                } else if (msId === 'zeong') {
+                    ctx.strokeStyle = '#facc15';
+                    ctx.lineWidth = 2.5 * s;
+                    ctx.beginPath();
+                    ctx.moveTo(2 * s, -6 * s);
+                    ctx.lineTo(11 * s, -11 * s);
+                    ctx.moveTo(2 * s, 6 * s);
+                    ctx.lineTo(11 * s, 11 * s);
+                    ctx.stroke();
+                }
+            }
+        }
+
+        // 近戰揮砍光束弧光特效
+        if (slashAnim > 0) {
+            ctx.save();
+            ctx.globalAlpha = Math.min(1, slashAnim * 2);
+            ctx.strokeStyle = colors.accent === '#ef4444' ? '#f472b6' : '#fb923c';
+            ctx.lineWidth = 8 * s;
+            ctx.beginPath();
+            ctx.arc(10 * s, 0, 32 * s, -1.1, 1.1);
+            ctx.stroke();
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 3 * s;
+            ctx.beginPath();
+            ctx.arc(10 * s, 0, 32 * s, -0.95, 0.95);
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        ctx.restore();
+    }
+
+    /**
+     * =========================================================================
+     * 5. 大廳 UI 初始化與事件綁定
+     * =========================================================================
+     */
+    let selectedMsId = 'rx78';
+    let selectedMapId = 'space';
+
+    function renderLobby() {
+        const grid = document.getElementById('msSelectionGrid');
+        grid.innerHTML = '';
+
+        MS_DATA.forEach(ms => {
+            const attr = ATTRS[ms.attr];
+            const card = document.createElement('div');
+            card.className = `ms-card p-3 cursor-pointer flex flex-col items-center ${ms.id === selectedMsId ? 'selected' : ''}`;
+            card.innerHTML = `
+                <div class="w-full flex justify-between items-center mb-1">
+                    <span class="${attr.badgeClass} text-[10px] font-black px-2 py-0.5 rounded text-white">${attr.icon} ${attr.name}機</span>
+                    <span class="font-tech text-[10px] text-slate-400">HP ${ms.hp}</span>
+                </div>
+                <canvas width="110" height="90" class="ms-preview my-1" data-ms="${ms.id}"></canvas>
+                <div class="text-sm font-black text-white text-center">${ms.name}</div>
+                <div class="text-[11px] text-amber-300 mt-0.5">必殺：${ms.spName}</div>
+            `;
+            card.addEventListener('click', () => {
+                selectedMsId = ms.id;
+                renderLobby();
+            });
+            grid.appendChild(card);
+
+            // 繪製卡片內的 Q 版機體預覽
+            const c = card.querySelector('canvas');
+            const cctx = c.getContext('2d');
+            cctx.translate(c.width / 2, c.height / 2);
+            drawSDMobileSuit(cctx, ms.id, ms.colors, 28, -Math.PI / 5, true, 0, 0);
+        });
+
+        // 更新選中機體武裝詳情
+        const curMs = MS_DATA.find(m => m.id === selectedMsId);
+        document.getElementById('selectedMsNameTag').textContent = curMs.name;
+        const wContainer = document.getElementById('selectedMsWeapons');
+        wContainer.innerHTML = curMs.weapons.map((w, i) => `
+            <div class="bg-slate-800/70 border border-slate-700 rounded px-2.5 py-1.5 flex justify-between items-center">
+                <span class="text-sky-300 font-bold">[${i+1}] ${w.name}</span>
+                <span class="text-slate-400">傷害 ${w.dmg}</span>
+            </div>
+        `).join('') + `
+            <div class="bg-amber-950/50 border border-amber-500/40 rounded px-2.5 py-1.5 flex justify-between items-center">
+                <span class="text-amber-300 font-bold">[F] ${curMs.spName}</span>
+                <span class="text-amber-200/80">SP 滿 100%</span>
+            </div>
+        `;
+    }
+
+    // 地圖切換按鈕
+    document.querySelectorAll('.map-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            selectedMapId = btn.dataset.map;
+            document.querySelectorAll('.map-btn').forEach(b => {
+                b.className = 'map-btn flex-1 py-2 px-2 rounded border border-slate-600 bg-slate-800/60 text-slate-300 text-xs font-bold transition';
+            });
+            btn.className = 'map-btn flex-1 py-2 px-2 rounded border border-sky-400 bg-sky-900/50 text-white text-xs font-bold transition';
+        });
+    });
+
+    // 靜音切換
+    document.getElementById('muteBtn').addEventListener('click', () => {
+        SoundEngine.init();
+        const muted = SoundEngine.toggleMute();
+        document.getElementById('muteIcon').textContent = muted ? '🔇' : '🔊';
+        document.getElementById('muteText').textContent = muted ? '已靜音' : '音效開啟';
+    });
+
+    /**
+     * =========================================================================
+     * 6. 遊戲主引擎與狀態
+     * =========================================================================
+     */
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const miniCanvas = document.getElementById('minimapCanvas');
+    const miniCtx = miniCanvas.getContext('2d');
+
+    function resizeCanvas() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    let gameState = 'lobby'; // 'lobby' | 'playing' | 'ended'
+    let lastTime = 0;
+    let camera = { x: 0, y: 0, shake: 0 };
+    let score = { ally: 0, enemy: 0 };
+    const WIN_SCORE = 10;
+    let matchTime = 180; // 3 分鐘
+    let playerStats = { kills: 0, dmg: 0 };
+
+    let units = [];
+    let projectiles = [];
+    let particles = [];
+    let floatTexts = [];
+    let keys = {};
+    let mouse = { x: canvas.width / 2, y: canvas.height / 2, down: false };
+
+    function createUnit(msId, team, isPlayer, x, y, name) {
+        const ms = MS_DATA.find(m => m.id === msId);
+        return {
+            id: Math.random().toString(36).slice(2),
+            ms,
+            team, // 'ally' | 'enemy'
+            isPlayer,
+            name,
+            x, y,
+            vx: 0, vy: 0,
+            radius: 22,
+            angle: team === 'ally' ? 0 : Math.PI,
+            hp: ms.hp,
+            maxHp: ms.hp,
+            boost: ms.boostMax,
+            maxBoost: ms.boostMax,
+            sp: isPlayer ? 25 : 0, // 玩家開局贈送 25% SP 更快體驗
+            alive: true,
+            respawnTimer: 0,
+            activeWeapon: 1, // 預設拿 2 號步槍/機槍
+            weapons: ms.weapons.map(w => ({ ...w, cdTimer: 0, reloadTimer: 0 })),
+            slashAnim: 0,
+            hitFlash: 0,
+            aiTimer: 0,
+            aiTargetId: null,
+            aiStrafeDir: 1
+        };
+    }
+
+    function startBattle() {
+        SoundEngine.init();
+        gameState = 'playing';
+        score = { ally: 0, enemy: 0 };
+        matchTime = 180;
+        playerStats = { kills: 0, dmg: 0 };
+        projectiles = [];
+        particles = [];
+        floatTexts = [];
+        document.getElementById('killFeed').innerHTML = '';
+
+        // 建立 3v3 部隊
+        units = [];
+        units.push(createUnit(selectedMsId, 'ally', true, 260, WORLD_H / 2, 'YOU'));
+        const allyPool = MS_DATA.filter(m => m.id !== selectedMsId);
+        units.push(createUnit(allyPool[0].id, 'ally', false, 220, WORLD_H / 2 - 220, '阿寶 AI'));
+        units.push(createUnit(allyPool[1].id, 'ally', false, 220, WORLD_H / 2 + 220, '凱 AI'));
+
+        const enemyPool = ['char_zaku', 'zeong', 'zaku2'];
+        units.push(createUnit(enemyPool[0], 'enemy', false, WORLD_W - 260, WORLD_H / 2, '夏亞 AI'));
+        units.push(createUnit(enemyPool[1], 'enemy', false, WORLD_W - 220, WORLD_H / 2 - 220, '拉拉 AI'));
+        units.push(createUnit(enemyPool[2], 'enemy', false, WORLD_W - 220, WORLD_H / 2 + 220, '德茲爾 AI'));
+
+        document.getElementById('lobbyScreen').classList.add('hidden');
+        document.getElementById('resultScreen').classList.add('hidden');
+        document.getElementById('battleHud').classList.remove('hidden');
+
+        // 初始化武器名稱 HUD
+        const player = getPlayer();
+        player.weapons.forEach((w, i) => {
+            document.getElementById(`wName${i}`).textContent = w.name;
+        });
+        const attr = ATTRS[player.ms.attr];
+        const badge = document.getElementById('hudAttrBadge');
+        badge.className = `${attr.badgeClass} px-1.5 py-0.5 rounded text-[10px] font-black text-white`;
+        badge.textContent = `${attr.icon} ${attr.name}`;
+        document.getElementById('hudMsName').textContent = player.ms.shortName;
+        updateWeaponSlotsUI(player);
+    }
+
+    function getPlayer() {
+        return units.find(u => u.isPlayer);
+    }
+
+    function addKillFeed(killer, victim, isAllyKill) {
+        const feed = document.getElementById('killFeed');
+        const el = document.createElement('div');
+        el.className = `px-2.5 py-1 rounded bg-slate-950/80 border-l-4 ${isAllyKill ? 'border-sky-400 text-sky-200' : 'border-rose-500 text-rose-200'} shadow backdrop-blur-sm`;
+        el.textContent = `${killer.name} 擊墜了 ${victim.name}`;
+        feed.prepend(el);
+        if (feed.children.length > 4) feed.lastChild.remove();
+        setTimeout(() => { if (el.parentNode) el.remove(); }, 5000);
+    }
+
+    function spawnFloatText(x, y, text, color, isBig = false) {
+        floatTexts.push({ x, y, text, color, isBig, life: 0.9, vy: -55 });
+    }
+
+    function spawnParticles(x, y, color, count, speed = 180) {
+        for (let i = 0; i < count; i++) {
+            const a = Math.random() * Math.PI * 2;
+            const s = (0.3 + Math.random() * 0.7) * speed;
+            particles.push({
+                x, y,
+                vx: Math.cos(a) * s,
+                vy: Math.sin(a) * s,
+                radius: 2 + Math.random() * 4,
+                color,
+                life: 0.25 + Math.random() * 0.35,
+                maxLife: 0.6
+            });
+        }
+    }
+
+    // 碰撞輔助：圓形與障礙物矩形
+    function resolveCircleRect(c, r) {
+        const closestX = Math.max(r.x, Math.min(c.x, r.x + r.w));
+        const closestY = Math.max(r.y, Math.min(c.y, r.y + r.h));
+        const dx = c.x - closestX;
+        const dy = c.y - closestY;
+        const distSq = dx * dx + dy * dy;
+        if (distSq < c.radius * c.radius) {
+            const dist = Math.sqrt(distSq) || 0.001;
+            const overlap = c.radius - dist;
+            c.x += (dx / dist) * overlap;
+            c.y += (dy / dist) * overlap;
+            return true;
+        }
+        return false;
+    }
+
+    function pointInRect(px, py, r) {
+        return px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
+    }
+
+    /**
+     * =========================================================================
+     * 7. 攻擊與傷害結算 (含屬性相剋)
+     * =========================================================================
+     */
+    function applyDamage(attacker, target, baseDmg) {
+        if (!target.alive) return;
+        const atkAttr = ATTRS[attacker.ms.attr];
+        let mult = 1.0;
+        let isCrit = false;
+        if (atkAttr.beats === target.ms.attr) {
+            mult = 1.38; // 剋制增傷
+            isCrit = true;
+        } else if (ATTRS[target.ms.attr].beats === attacker.ms.attr) {
+            mult = 0.82; // 被剋減傷
+        }
+
+        const dmg = Math.round(baseDmg * mult);
+        target.hp -= dmg;
+        target.hitFlash = 0.12;
+        attacker.sp = Math.min(100, attacker.sp + (isCrit ? 11 : 7));
+        target.sp = Math.min(100, target.sp + 4);
+
+        if (attacker.isPlayer) {
+            playerStats.dmg += dmg;
+            SoundEngine.playHit(isCrit);
+        }
+
+        spawnFloatText(
+            target.x + (Math.random() - 0.5) * 24,
+            target.y - 26,
+            isCrit ? `剋制! -${dmg}` : `-${dmg}`,
+            isCrit ? '#facc15' : '#f8fafc',
+            isCrit
+        );
+        spawnParticles(target.x, target.y, isCrit ? '#facc15' : '#fb923c', isCrit ? 10 : 5, 160);
+
+        if (target.hp <= 0) {
+            target.hp = 0;
+            target.alive = false;
+            target.respawnTimer = 3.5;
+            spawnParticles(target.x, target.y, '#ef4444', 28, 320);
+            spawnParticles(target.x, target.y, '#fef08a', 16, 220);
+            camera.shake = Math.max(camera.shake, target.isPlayer ? 14 : 7);
+            SoundEngine.playExplosion();
+
+            if (target.team === 'enemy') {
+                score.ally++;
+                if (attacker.isPlayer) playerStats.kills++;
+                addKillFeed(attacker, target, true);
+            } else {
+                score.enemy++;
+                addKillFeed(attacker, target, false);
+            }
+
+            if (score.ally >= WIN_SCORE || score.enemy >= WIN_SCORE) {
+                endGame();
+            }
+        }
+    }
+
+    function fireWeapon(unit, wIdx) {
+        const w = unit.weapons[wIdx];
+        if (!w || w.cdTimer > 0) return;
+        if (w.ammo !== Infinity && w.ammo <= 0) return;
+
+        w.cdTimer = w.cooldown;
+        if (w.ammo !== Infinity) {
+            w.ammo--;
+            if (w.ammo === 0) w.reloadTimer = w.reload;
+        }
+
+        if (w.type === 'melee') {
+            unit.slashAnim = 0.25;
+            // 近戰突進微幅前衝
+            unit.x += Math.cos(unit.angle) * 26;
+            unit.y += Math.sin(unit.angle) * 26;
+            if (unit.isPlayer) SoundEngine.playMelee();
+
+            units.forEach(t => {
+                if (t.team === unit.team || !t.alive) return;
+                const d = Math.hypot(t.x - unit.x, t.y - unit.y);
+                if (d <= w.range) {
+                    const angTo = Math.atan2(t.y - unit.y, t.x - unit.x);
+                    let diff = Math.abs(angTo - unit.angle);
+                    if (diff > Math.PI) diff = Math.PI * 2 - diff;
+                    if (diff < 1.25) applyDamage(unit, t, w.dmg);
+                }
+            });
+        } else if (w.type === 'beam_double') {
+            if (unit.isPlayer) SoundEngine.playBeam();
+            [-12, 12].forEach(offset => {
+                const perp = unit.angle + Math.PI / 2;
+                projectiles.push({
+                    owner: unit, team: unit.team,
+                    x: unit.x + Math.cos(unit.angle) * 20 + Math.cos(perp) * offset,
+                    y: unit.y + Math.sin(unit.angle) * 20 + Math.sin(perp) * offset,
+                    vx: Math.cos(unit.angle) * w.speed,
+                    vy: Math.sin(unit.angle) * w.speed,
+                    dmg: w.dmg, radius: w.radius, color: w.color, splash: 0, life: 1.4
+                });
+            });
+        } else if (w.type === 'spread_beam') {
+            if (unit.isPlayer) SoundEngine.playBeam();
+            [-0.22, 0, 0.22].forEach(spread => {
+                const a = unit.angle + spread;
+                projectiles.push({
+                    owner: unit, team: unit.team,
+                    x: unit.x + Math.cos(a) * 22,
+                    y: unit.y + Math.sin(a) * 22,
+                    vx: Math.cos(a) * w.speed,
+                    vy: Math.sin(a) * w.speed,
+                    dmg: w.dmg, radius: w.radius, color: w.color, splash: 0, life: 1.1
+                });
+            });
+        } else {
+            if (unit.isPlayer) {
+                if (w.type === 'mg') SoundEngine.playMG();
+                else if (w.type === 'bazooka') SoundEngine.playBazooka();
+                else SoundEngine.playBeam();
+            }
+            const spread = w.type === 'mg' ? (Math.random() - 0.5) * 0.1 : 0;
+            const a = unit.angle + spread;
+            projectiles.push({
+                owner: unit, team: unit.team,
+                x: unit.x + Math.cos(a) * 22,
+                y: unit.y + Math.sin(a) * 22,
+                vx: Math.cos(a) * w.speed,
+                vy: Math.sin(a) * w.speed,
+                dmg: w.dmg, radius: w.radius, color: w.color, splash: w.splash || 0, life: 1.5
+            });
+        }
+    }
+
+    // 釋放華麗必殺技
+    function triggerSpecial(unit) {
+        if (!unit.alive || unit.sp < 100) return;
+        unit.sp = 0;
+        camera.shake = 18;
+        SoundEngine.playSpecial();
+
+        // 顯示必殺技特寫橫幅
+        if (unit.isPlayer) {
+            const cut = document.getElementById('spCutIn');
+            document.getElementById('spCutInName').textContent = `${unit.ms.spName}！`;
+            cut.classList.remove('cut-in-active');
+            void cut.offsetWidth; // 觸發重繪
+            cut.classList.add('cut-in-active');
+        }
+
+        // 全方位光束 / 亂舞彈幕效果
+        const rays = unit.ms.spType === 'omni_beam' ? 16 : 12;
+        for (let i = 0; i < rays; i++) {
+            const a = (Math.PI * 2 / rays) * i + unit.angle;
+            projectiles.push({
+                owner: unit, team: unit.team,
+                x: unit.x + Math.cos(a) * 24,
+                y: unit.y + Math.sin(a) * 24,
+                vx: Math.cos(a) * 680,
+                vy: Math.sin(a) * 680,
+                dmg: 145, radius: 11, color: '#facc15', splash: 70, life: 1.3
+            });
+        }
+        spawnParticles(unit.x, unit.y, '#facc15', 32, 340);
+        spawnFloatText(unit.x, unit.y - 38, unit.ms.spName + '!', '#fde047', true);
+    }
+
+    function endGame() {
+        gameState = 'ended';
+        document.getElementById('battleHud').classList.add('hidden');
+        document.getElementById('resultScreen').classList.remove('hidden');
+
+        const win = score.ally >= score.enemy;
+        const title = document.getElementById('resultTitle');
+        title.textContent = win ? 'VICTORY' : 'DEFEAT';
+        title.className = `font-tech text-4xl font-black tracking-widest drop-shadow ${win ? 'text-amber-400' : 'text-rose-500'}`;
+        document.getElementById('resultSub').textContent = win ? '任務達成！敵軍部隊已撤退' : '我軍戰力耗盡，請重新整編出擊';
+        document.getElementById('resScoreAlly').textContent = score.ally;
+        document.getElementById('resScoreEnemy').textContent = score.enemy;
+        document.getElementById('resPlayerKills').textContent = playerStats.kills;
+        document.getElementById('resPlayerDmg').textContent = playerStats.dmg;
+    }
+
+    /**
+     * =========================================================================
+     * 8. 主遊戲迴圈 (Update & Render)
+     * =========================================================================
+     */
+    function update(dt) {
+        if (gameState !== 'playing') return;
+
+        // 比賽倒數
+        matchTime -= dt;
+        if (matchTime <= 0) {
+            matchTime = 0;
+            endGame();
+            return;
+        }
+
+        const map = MAPS[selectedMapId];
+        const player = getPlayer();
+
+        // 更新所有機體
+        units.forEach(u => {
+            if (!u.alive) {
+                u.respawnTimer -= dt;
+                if (u.respawnTimer <= 0) {
+                    u.alive = true;
+                    u.hp = u.maxHp;
+                    u.boost = u.maxBoost;
+                    u.x = u.team === 'ally' ? 240 : WORLD_W - 240;
+                    u.y = 350 + Math.random() * (WORLD_H - 700);
+                    spawnParticles(u.x, u.y, '#38bdf8', 18, 200);
+                }
+                return;
+            }
+
+            if (u.slashAnim > 0) u.slashAnim -= dt;
+            if (u.hitFlash > 0) u.hitFlash -= dt;
+
+            // 武器冷卻與裝彈
+            u.weapons.forEach(w => {
+                if (w.cdTimer > 0) w.cdTimer -= dt;
+                if (w.reloadTimer > 0) {
+                    w.reloadTimer -= dt;
+                    if (w.reloadTimer <= 0) w.ammo = w.maxAmmo;
+                }
+            });
+
+            let mx = 0, my = 0;
+            let boosting = false;
+
+            if (u.isPlayer) {
+                if (keys['KeyW'] || keys['ArrowUp']) my -= 1;
+                if (keys['KeyS'] || keys['ArrowDown']) my += 1;
+                if (keys['KeyA'] || keys['ArrowLeft']) mx -= 1;
+                if (keys['KeyD'] || keys['ArrowRight']) mx += 1;
+
+                boosting = (keys['ShiftLeft'] || keys['ShiftRight'] || keys['Space']) && u.boost > 5 && (mx !== 0 || my !== 0);
+
+                // 瞄準滑鼠世界座標
+                const worldMouseX = mouse.x + camera.x;
+                const worldMouseY = mouse.y + camera.y;
+                u.angle = Math.atan2(worldMouseY - u.y, worldMouseX - u.x);
+
+                if (mouse.down) fireWeapon(u, u.activeWeapon);
+            } else {
+                // 簡易戰術 AI
+                u.aiTimer -= dt;
+                let nearest = null;
+                let minDist = Infinity;
+                units.forEach(t => {
+                    if (t.team === u.team || !t.alive) return;
+                    const d = Math.hypot(t.x - u.x, t.y - u.y);
+                    if (d < minDist) { minDist = d; nearest = t; }
+                });
+
+                if (nearest) {
+                    const ang = Math.atan2(nearest.y - u.y, nearest.x - u.x);
+                    u.angle = ang;
+                    if (u.aiTimer <= 0) {
+                        u.aiTimer = 0.8 + Math.random() * 1.2;
+                        u.aiStrafeDir = Math.random() < 0.5 ? 1 : -1;
+                    }
+                    // 根據屬性調整交戰距離
+                    const idealDist = u.ms.attr === 'ROCK' ? 75 : (u.ms.attr === 'PAPER' ? 360 : 210);
+                    if (minDist > idealDist + 40) {
+                        mx = Math.cos(ang);
+                        my = Math.sin(ang);
+                        if (minDist > 380 && u.boost > 35) boosting = true;
+                    } else if (minDist < idealDist - 40) {
+                        mx = -Math.cos(ang);
+                        my = -Math.sin(ang);
+                    } else {
+                        mx = Math.cos(ang + Math.PI / 2 * u.aiStrafeDir);
+                        my = Math.sin(ang + Math.PI / 2 * u.aiStrafeDir);
+                    }
+
+                    // 選擇武器開火
+                    if (minDist < 95) fireWeapon(u, 0);
+                    else if (minDist < 420 && u.weapons[2].ammo > 0 && Math.random() < 0.04) fireWeapon(u, 2);
+                    else if (minDist < 520 && Math.random() < 0.08) fireWeapon(u, 1);
+
+                    // AI 偶爾放必殺技
+                    if (u.sp >= 100 && minDist < 280) triggerSpecial(u);
+                }
+            }
+
+            // 移動與噴射計算
+            const mag = Math.hypot(mx, my);
+            if (mag > 0) { mx /= mag; my /= mag; }
+            const speed = u.ms.speed * (boosting ? 1.82 : 1.0);
+            if (boosting) {
+                u.boost = Math.max(0, u.boost - 42 * dt);
+                if (Math.random() < 0.35) spawnParticles(u.x - Math.cos(u.angle)*14, u.y - Math.sin(u.angle)*14, '#38bdf8', 1, 60);
+                if (u.isPlayer && Math.random() < 0.15) SoundEngine.playBoost();
+            } else {
+                u.boost = Math.min(u.maxBoost, u.boost + 24 * dt);
+            }
+
+            u.x += mx * speed * dt;
+            u.y += my * speed * dt;
+
+            // 地圖邊界限制
+            u.x = Math.max(u.radius, Math.min(WORLD_W - u.radius, u.x));
+            u.y = Math.max(u.radius, Math.min(WORLD_H - u.radius, u.y));
+
+            // 掩體碰撞
+            map.obstacles.forEach(obs => resolveCircleRect(u, obs));
+        });
+
+        // 更新投射物
+        for (let i = projectiles.length - 1; i >= 0; i--) {
+            const p = projectiles[i];
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+            p.life -= dt;
+
+            let hit = false;
+            if (p.life <= 0 || p.x < 0 || p.x > WORLD_W || p.y < 0 || p.y > WORLD_H) hit = true;
+            if (!hit) {
+                for (const obs of map.obstacles) {
+                    if (pointInRect(p.x, p.y, obs)) {
+                        hit = true;
+                        spawnParticles(p.x, p.y, p.color, 5, 110);
+                        break;
+                    }
+                }
+            }
+            if (!hit) {
+                for (const u of units) {
+                    if (!u.alive || u.team === p.team) continue;
+                    if (Math.hypot(u.x - p.x, u.y - p.y) <= u.radius + p.radius) {
+                        hit = true;
+                        if (p.splash > 0) {
+                            spawnParticles(p.x, p.y, p.color, 18, 220);
+                            units.forEach(t => {
+                                if (t.alive && t.team !== p.team && Math.hypot(t.x - p.x, t.y - p.y) <= p.splash) {
+                                    applyDamage(p.owner, t, p.dmg);
+                                }
+                            });
+                        } else {
+                            applyDamage(p.owner, u, p.dmg);
+                        }
+                        break;
+                    }
+                }
+            }
+            if (hit) projectiles.splice(i, 1);
+        }
+
+        // 更新粒子與浮動傷害字
+        for (let i = particles.length - 1; i >= 0; i--) {
+            const pt = particles[i];
+            pt.x += pt.vx * dt;
+            pt.y += pt.vy * dt;
+            pt.life -= dt;
+            if (pt.life <= 0) particles.splice(i, 1);
+        }
+        for (let i = floatTexts.length - 1; i >= 0; i--) {
+            const ft = floatTexts[i];
+            ft.y += ft.vy * dt;
+            ft.life -= dt;
+            if (ft.life <= 0) floatTexts.splice(i, 1);
+        }
+
+        // 攝影機跟隨玩家
+        if (player) {
+            const targetCamX = player.x - canvas.width / 2;
+            const targetCamY = player.y - canvas.height / 2;
+            camera.x += (targetCamX - camera.x) * Math.min(1, dt * 8);
+            camera.y += (targetCamY - camera.y) * Math.min(1, dt * 8);
+        }
+        camera.x = Math.max(0, Math.min(WORLD_W - canvas.width, camera.x));
+        camera.y = Math.max(0, Math.min(WORLD_H - canvas.height, camera.y));
+        if (camera.shake > 0) camera.shake = Math.max(0, camera.shake - dt * 35);
+
+        updateHUD(player);
+    }
+
+    function updateHUD(player) {
+        document.getElementById('scoreAlly').textContent = score.ally;
+        document.getElementById('scoreEnemy').textContent = score.enemy;
+        const mins = Math.floor(matchTime / 60);
+        const secs = Math.floor(matchTime % 60);
+        document.getElementById('matchTimer').textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+
+        if (!player) return;
+
+        // 重生遮罩
+        const resp = document.getElementById('respawnOverlay');
+        if (!player.alive) {
+            resp.classList.remove('hidden');
+            document.getElementById('respawnTimer').textContent = Math.ceil(player.respawnTimer);
+        } else {
+            resp.classList.add('hidden');
+        }
+
+        const hpPct = Math.max(0, (player.hp / player.maxHp) * 100);
+        document.getElementById('hudHpBar').style.width = hpPct + '%';
+        document.getElementById('hudHpBar').className = `h-full transition-all duration-100 ${hpPct > 50 ? 'bg-gradient-to-r from-emerald-500 to-green-400' : hpPct > 25 ? 'bg-gradient-to-r from-amber-500 to-yellow-400' : 'bg-gradient-to-r from-rose-600 to-red-500'}`;
+        document.getElementById('hudHpText').textContent = `${Math.ceil(player.hp)} / ${player.maxHp}`;
+
+        document.getElementById('hudBoostBar').style.width = (player.boost / player.maxBoost * 100) + '%';
+        document.getElementById('hudSpBar').style.width = player.sp + '%';
+        document.getElementById('hudSpText').textContent = Math.floor(player.sp) + '%';
+        document.getElementById('spReadyHint').classList.toggle('hidden', player.sp < 100);
+
+        player.weapons.forEach((w, i) => {
+            const ammoEl = document.getElementById(`wAmmo${i}`);
+            const barEl = document.getElementById(`wBar${i}`);
+            if (w.ammo === Infinity) {
+                ammoEl.textContent = '近戰';
+                barEl.style.width = w.cdTimer > 0 ? '30%' : '100%';
+            } else if (w.reloadTimer > 0) {
+                ammoEl.textContent = '裝彈中';
+                barEl.style.width = ((1 - w.reloadTimer / w.reload) * 100) + '%';
+            } else {
+                ammoEl.textContent = `${w.ammo}/${w.maxAmmo}`;
+                barEl.style.width = (w.ammo / w.maxAmmo * 100) + '%';
+            }
+        });
+    }
+
+    function updateWeaponSlotsUI(player) {
+        [0, 1, 2].forEach(i => {
+            document.getElementById(`wSlot${i}`).classList.toggle('active', player.activeWeapon === i);
+        });
+    }
+
+    function render() {
+        const map = MAPS[selectedMapId];
+        ctx.fillStyle = map.bg;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        ctx.save();
+        const sx = camera.shake > 0 ? (Math.random() - 0.5) * camera.shake : 0;
+        const sy = camera.shake > 0 ? (Math.random() - 0.5) * camera.shake : 0;
+        ctx.translate(-camera.x + sx, -camera.y + sy);
+
+        // 繪製地圖格線
+        ctx.strokeStyle = map.gridColor;
+        ctx.lineWidth = 1;
+        for (let x = 0; x <= WORLD_W; x += 80) {
+            ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, WORLD_H); ctx.stroke();
+        }
+        for (let y = 0; y <= WORLD_H; y += 80) {
+            ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(WORLD_W, y); ctx.stroke();
+        }
+
+        // 邊界框
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.5)';
+        ctx.lineWidth = 6;
+        ctx.strokeRect(0, 0, WORLD_W, WORLD_H);
+
+        // 繪製掩體障礙物
+        map.obstacles.forEach(obs => {
+            ctx.fillStyle = 'rgba(0,0,0,0.45)';
+            ctx.fillRect(obs.x + 8, obs.y + 8, obs.w, obs.h);
+            ctx.fillStyle = map.obsColor;
+            ctx.strokeStyle = map.obsBorder;
+            ctx.lineWidth = 2.5;
+            ctx.fillRect(obs.x, obs.y, obs.w, obs.h);
+            ctx.strokeRect(obs.x, obs.y, obs.w, obs.h);
+            // 科技斜紋細節
+            ctx.fillStyle = 'rgba(255,255,255,0.04)';
+            ctx.fillRect(obs.x + 6, obs.y + 6, obs.w - 12, 10);
+        });
+
+        // 繪製機體
+        units.forEach(u => {
+            if (!u.alive) return;
+            ctx.save();
+            ctx.translate(u.x, u.y);
+
+            // 腳底光圈區分敵我
+            ctx.beginPath();
+            ctx.arc(0, 0, u.radius + 6, 0, Math.PI * 2);
+            ctx.strokeStyle = u.isPlayer ? 'rgba(56, 189, 248, 0.85)' : (u.team === 'ally' ? 'rgba(56, 189, 248, 0.45)' : 'rgba(244, 63, 94, 0.65)');
+            ctx.lineWidth = u.isPlayer ? 2.5 : 1.5;
+            ctx.stroke();
+
+            const isBoosting = u.isPlayer && (keys['ShiftLeft'] || keys['ShiftRight'] || keys['Space']);
+            drawSDMobileSuit(ctx, u.ms.id, u.ms.colors, 24, u.angle, isBoosting, u.slashAnim, u.hitFlash);
+
+            // 頭頂簡易血條與屬性圖示
+            if (!u.isPlayer) {
+                const bw = 44;
+                ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
+                ctx.fillRect(-bw / 2, -38, bw, 6);
+                ctx.fillStyle = u.team === 'ally' ? '#38bdf8' : '#ef4444';
+                ctx.fillRect(-bw / 2, -38, bw * (u.hp / u.maxHp), 6);
+
+                ctx.font = 'bold 10px "Noto Sans TC"';
+                ctx.textAlign = 'center';
+                ctx.fillStyle = ATTRS[u.ms.attr].color;
+                ctx.fillText(ATTRS[u.ms.attr].icon, -bw / 2 - 9, -32);
+            }
+            ctx.restore();
+        });
+
+        // 繪製投射物
+        projectiles.forEach(p => {
+            ctx.save();
+            ctx.translate(p.x, p.y);
+            ctx.rotate(Math.atan2(p.vy, p.vx));
+            ctx.fillStyle = p.color;
+            ctx.shadowColor = p.color;
+            ctx.shadowBlur = 10;
+            ctx.beginPath();
+            ctx.roundRect(-p.radius * 2.2, -p.radius * 0.7, p.radius * 4.4, p.radius * 1.4, p.radius);
+            ctx.fill();
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.roundRect(-p.radius, -p.radius * 0.35, p.radius * 2, p.radius * 0.7, p.radius);
+            ctx.fill();
+            ctx.restore();
+        });
+
+        // 繪製粒子
+        particles.forEach(pt => {
+            ctx.save();
+            ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+            ctx.fillStyle = pt.color;
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, pt.radius, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        });
+
+        // 繪製浮動傷害數字
+        floatTexts.forEach(ft => {
+            ctx.save();
+            ctx.globalAlpha = Math.max(0, ft.life);
+            ctx.font = ft.isBig ? '900 18px "Orbitron", "Noto Sans TC"' : '700 13px "Orbitron", "Noto Sans TC"';
+            ctx.textAlign = 'center';
+            ctx.strokeStyle = '#0f172a';
+            ctx.lineWidth = 3;
+            ctx.strokeText(ft.text, ft.x, ft.y);
+            ctx.fillStyle = ft.color;
+            ctx.fillText(ft.text, ft.x, ft.y);
+            ctx.restore();
+        });
+
+        ctx.restore();
+
+        // 繪製滑鼠準星 (戰鬥中)
+        if (gameState === 'playing') {
+            ctx.save();
+            ctx.translate(mouse.x, mouse.y);
+            ctx.strokeStyle = 'rgba(56, 189, 248, 0.9)';
+            ctx.lineWidth = 1.8;
+            ctx.beginPath();
+            ctx.arc(0, 0, 14, 0, Math.PI * 2);
+            ctx.moveTo(-20, 0); ctx.lineTo(-9, 0);
+            ctx.moveTo(9, 0); ctx.lineTo(20, 0);
+            ctx.moveTo(0, -20); ctx.lineTo(0, -9);
+            ctx.moveTo(0, 9); ctx.lineTo(0, 20);
+            ctx.stroke();
+            ctx.restore();
+
+            renderMinimap(map);
+        }
+    }
+
+    function renderMinimap(map) {
+        const mw = miniCanvas.width;
+        const mh = miniCanvas.height;
+        const sx = mw / WORLD_W;
+        const sy = mh / WORLD_H;
+
+        miniCtx.fillStyle = 'rgba(2, 6, 23, 0.95)';
+        miniCtx.fillRect(0, 0, mw, mh);
+
+        miniCtx.fillStyle = '#334155';
+        map.obstacles.forEach(o => {
+            miniCtx.fillRect(o.x * sx, o.y * sy, o.w * sx, o.h * sy);
+        });
+
+        units.forEach(u => {
+            if (!u.alive) return;
+            miniCtx.fillStyle = u.isPlayer ? '#facc15' : (u.team === 'ally' ? '#38bdf8' : ATTRS[u.ms.attr].color);
+            miniCtx.beginPath();
+            miniCtx.arc(u.x * sx, u.y * sy, u.isPlayer ? 4 : 3, 0, Math.PI * 2);
+            miniCtx.fill();
+        });
+    }
+
+    function loop(ts) {
+        const dt = Math.min(0.05, (ts - lastTime) / 1000 || 0.016);
+        lastTime = ts;
+        update(dt);
+        render();
+        requestAnimationFrame(loop);
+    }
+
+    /**
+     * =========================================================================
+     * 9. 輸入監聽與按鈕事件
+     * =========================================================================
+     */
+    window.addEventListener('keydown', e => {
+        keys[e.code] = true;
+        if (gameState !== 'playing') return;
+        const p = getPlayer();
+        if (!p) return;
+        if (e.code === 'Digit1') { p.activeWeapon = 0; updateWeaponSlotsUI(p); }
+        if (e.code === 'Digit2') { p.activeWeapon = 1; updateWeaponSlotsUI(p); }
+        if (e.code === 'Digit3') { p.activeWeapon = 2; updateWeaponSlotsUI(p); }
+        if (e.code === 'KeyF' || e.code === 'KeyR') triggerSpecial(p);
+    });
+    window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+    canvas.addEventListener('mousemove', e => {
+        mouse.x = e.clientX;
+        mouse.y = e.clientY;
+    });
+    canvas.addEventListener('mousedown', e => {
+        if (e.button === 0) mouse.down = true;
+    });
+    window.addEventListener('mouseup', () => { mouse.down = false; });
+
+    canvas.addEventListener('wheel', e => {
+        if (gameState !== 'playing') return;
+        const p = getPlayer();
+        if (!p) return;
+        if (e.deltaY > 0) p.activeWeapon = (p.activeWeapon + 1) % 3;
+        else p.activeWeapon = (p.activeWeapon + 2) % 3;
+        updateWeaponSlotsUI(p);
+    });
+
+    // 點擊 HUD 武器欄也能切換
+    [0, 1, 2].forEach(i => {
+        document.getElementById(`wSlot${i}`).addEventListener('click', () => {
+            const p = getPlayer();
+            if (p) { p.activeWeapon = i; updateWeaponSlotsUI(p); }
+        });
+    });
+
+    document.getElementById('startBattleBtn').addEventListener('click', startBattle);
+    document.getElementById('rematchBtn').addEventListener('click', startBattle);
+    const goLobby = () => {
+        gameState = 'lobby';
+        document.getElementById('battleHud').classList.add('hidden');
+        document.getElementById('resultScreen').classList.add('hidden');
+        document.getElementById('lobbyScreen').classList.remove('hidden');
+        renderLobby();
+    };
+    document.getElementById('backLobbyBtn').addEventListener('click', goLobby);
+    document.getElementById('quitBattleBtn').addEventListener('click', goLobby);
+
+    // 啟動遊戲
+    window.onload = function() {
+        renderLobby();
+        requestAnimationFrame(loop);
+    };
+    </script>
+</body>
+</html>
